@@ -1,14 +1,12 @@
-# Milestone 2 automatic capture review
+# Automatic capture test
 
-Use macOS 14.2 or later and test with disposable phrases in a private space. Start the desktop app with `npm run tauri dev`. Keep the Mac’s microphone indicator and the SpeakTrace menu bar menu in view when testing stop behavior.
+Use a private setting and disposable phrases. SpeakTrace starts listening on launch once macOS microphone and speech recognition permissions have been granted. Pause it for meetings or other conversations you do not want transcribed.
 
-1. Open History. Confirm automatic capture is off on launch. Enable it after acknowledging the notice, leaving trusted apps empty. With no other app using audio input, expect **Waiting for microphone activity** and no microphone use by SpeakTrace.
-2. Start a recording in a second app using the Mac microphone. Expect a possible-meeting prompt. Confirm SpeakTrace is waiting, and verify there is no new transcript before you approve. If testing with other people, obtain consent before approving. For the solo test, choose **I’m alone or have consent**.
-3. Speak two distinct phrases with two seconds of silence between them. Close the second app’s microphone after the second phrase. Check that SpeakTrace stops listening and finishes the pending transcript. Check that the two entries show timestamps, the same session, and approximate foreground-app context. Check search and export with those entries. To test the idle gap, use a one-minute gap and speak after more than one minute of silence while keeping the same microphone activity.
-4. Start the second app’s microphone again and approve the new prompt. While SpeakTrace is listening, start another microphone-using process. Expect capture to release its input and ask again for the changed episode. End all external microphone use, then restart it and check that confirmation is required again. The Mac indicator may stay on while the other app still uses the microphone. Check the apps listed in Control Center.
-5. Turn off automatic capture. If the prompt identified a bundle ID for an app dedicated to solo speech, add that ID to **Apps trusted for solo use** and re-enable. Start that app’s microphone again and check that SpeakTrace begins without a prompt. Leave browsers and meeting apps out of this list.
-6. Pause from the menu bar while listening. Confirm SpeakTrace releases its microphone and stops adding entries. Resume in History. Unplug a headset or change the selected input while capturing. Expect a stop and re-enable prompt. Repeat the test using your built-in microphone, external mic, and AirPods where available.
-7. Test sleep and wake, quitting while listening, and restarting. Confirm the microphone is released and automatic capture stays off after restart. Check that manually saved entries and completed automatic segments remain in History.
-8. Compare a few known phrases against the transcripts, including quiet speech and background noise. Use Activity Monitor to compare CPU and memory with capture off, waiting, and listening. Measure the app and recognizer processes together before relying on daily use.
+1. Start `npm run tauri dev`. Confirm the window and menu bar show the microphone is listening. Speak without using another app and check that completed phrases appear in History.
+2. Speak while using another app, including ChatGPT. Confirm there is no meeting prompt and completed phrases appear in History.
+3. Pause from the menu bar. Confirm SpeakTrace releases its microphone and adds no entries while paused. Resume from the menu bar and verify transcription resumes. Repeat using the window controls.
+4. Quit SpeakTrace while it is listening. Confirm its microphone use stops. Reopen it and confirm capture starts again.
+5. Test a headset, AirPods and built-in microphone. Change the selected input while listening. Capture should stop and show a message; select Resume to use the new device. Test sleep and wake similarly.
+6. Check History search, session grouping and export. Compare several phrases to the recognized text. Use Activity Monitor to compare CPU and memory while idle, paused and listening.
 
-The first version uses the microphone signal only. Browser calls, calls on another device, and people nearby can evade detection. Use Pause before conversations without consent. Overlapping speakers can appear together in the text, and a phrase that has not finished transcribing may be dropped if new activity interrupts finalization or you pause.
+Each approximately 0.9-second pause can create a separate entry. The current detector may miss quiet speech or react to background noise. Pause discards speech that has not finished transcribing.

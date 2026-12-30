@@ -15,7 +15,6 @@ use tauri::{Emitter, Manager};
 pub struct Status {
     pub state: String,
     detail: String,
-    consent_token: Option<String>,
 }
 
 impl Status {
@@ -23,7 +22,6 @@ impl Status {
         Self {
             state: state.into(),
             detail: detail.into(),
-            consent_token: None,
         }
     }
 }
@@ -69,7 +67,6 @@ fn publish(app: &tauri::AppHandle, runtime: &Runtime) {
     let label = match runtime.status.state.as_str() {
         "starting" => "Automatic capture: starting",
         "armed" => "Automatic capture: waiting for activity",
-        "consent" => "Possible meeting: confirmation required",
         "capturing" => "Automatic capture: microphone listening",
         "finishing" => "Automatic capture: finishing transcript",
         "stopping" => "Automatic capture: stopping",
@@ -78,11 +75,13 @@ fn publish(app: &tauri::AppHandle, runtime: &Runtime) {
         _ => "Capture is off",
     };
     let pause_enabled = runtime.child.is_some();
+    let resume_enabled = runtime.child.is_none();
     let ui = app.clone();
     let _ = app.run_on_main_thread(move || {
         let menu = ui.state::<StatusMenu>();
         let _ = menu.0.set_text(label);
         let _ = menu.1.set_enabled(pause_enabled);
+        let _ = menu.2.set_enabled(resume_enabled);
         if let Some(tray) = ui.tray_by_id("capture") {
             let _ = tray.set_tooltip(Some(label));
         }
@@ -227,25 +226,12 @@ fn consume(
                 }
                 if !matches!(
                     name,
-                    "starting" | "armed" | "capturing" | "finishing" | "consent"
+                    "starting" | "armed" | "capturing" | "finishing"
                 ) {
                     break;
                 }
-                let token = (name == "consent").then(|| format!("{run}:{}", field("generation")));
-                let new_prompt = token.is_some() && token != runtime.status.consent_token;
                 runtime.status = Status::new(name, field("detail"));
-                runtime.status.consent_token = token;
                 publish(app, &runtime);
-                if new_prompt {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = app.run_on_main_thread(move || {
-                            let _ = window.show();
-                            let _ = window.request_user_attention(Some(
-                                tauri::UserAttentionType::Informational,
-                            ));
-                        });
-                    }
-                }
             }
             "segment" if matches!(runtime.status.state.as_str(), "capturing" | "finishing") => {
                 let times = (
@@ -362,6 +348,19 @@ pub fn shutdown(app: &tauri::AppHandle) {
     };
 }
 
+pub fn resume_from_tray(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = launch(&app, "", 300_000) {
+            let state = app.state::<Automatic>();
+            if let Ok(mut runtime) = state.0.lock() {
+                runtime.status = Status::new("error", &error);
+                publish(&app, &runtime);
+            };
+        }
+    });
+}
+
 pub fn pause_from_tray(app: &tauri::AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -380,23 +379,4 @@ pub async fn stop_automatic(app: tauri::AppHandle, pause: bool) -> Result<(), St
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn confirm_automatic(app: tauri::AppHandle, token: String) -> Result<(), String> {
-    let state = app.state::<Automatic>();
-    let mut runtime = state.0.lock().map_err(|e| e.to_string())?;
-    if runtime.status.consent_token.as_deref() != Some(&token) {
-        return Err("The microphone activity changed. Review the current prompt.".into());
-    }
-    let generation = token
-        .split_once(':')
-        .and_then(|(_, value)| value.parse::<u64>().ok())
-        .ok_or("Invalid confirmation.")?;
-    let input = runtime
-        .child
-        .as_mut()
-        .and_then(|child| child.stdin.as_mut())
-        .ok_or("Capture has stopped.")?;
-    writeln!(input, "confirm {generation}").map_err(|e| e.to_string())
 }

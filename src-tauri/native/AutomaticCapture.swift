@@ -3,32 +3,6 @@ import AVFoundation
 import CoreAudio
 import Speech
 
-/// Consent is bound to the exact observed set of input processes.
-struct InputEpisode {
-    private(set) var processes: Set<pid_t> = []
-    private(set) var generation = 0
-    private var confirmed = false
-
-    mutating func update(_ next: Set<pid_t>) -> Bool {
-        guard next != processes else { return false }
-        let remainsWithinConsent = confirmed && !next.isEmpty && next.isSubset(of: processes)
-        processes = next
-        generation += 1
-        confirmed = remainsWithinConsent
-        return true
-    }
-
-    mutating func confirm(_ token: Int) -> Bool {
-        guard token == generation, !processes.isEmpty else { return false }
-        confirmed = true
-        return true
-    }
-
-    func permitsInput(isTrusted: (pid_t) -> Bool) -> Bool {
-        !processes.isEmpty && (confirmed || processes.allSatisfy(isTrusted))
-    }
-}
-
 /// All controller state lives on the main queue. Audio buffers are copied before
 /// the tap returns, and the number of copies waiting on the main queue is bounded.
 @available(macOS 14.2, *)
@@ -37,11 +11,9 @@ final class AutomaticCapture {
     private let slots = DispatchSemaphore(value: 12)
     private let workspace = NSWorkspace.shared
     private let clock = ISO8601DateFormatter()
-    private let allowed: Set<String>
     private var engine: AVAudioEngine?
     private var recognizer: SFSpeechRecognizer?
     private var device: AudioDeviceID?
-    private var episode = InputEpisode()
     private var inputGeneration = 0
     private var status = ""
     private var draining = false
@@ -66,8 +38,6 @@ final class AutomaticCapture {
 
     init(parentPID: pid_t) {
         self.parentPID = parentPID
-        allowed = Set((ProcessInfo.processInfo.environment["SPEAKTRACE_TRUSTED_INPUT_APPS"] ?? "")
-            .split(separator: ",").map(String.init))
     }
 
     func run() {
@@ -84,9 +54,7 @@ final class AutomaticCapture {
             self.halt("Audio configuration changed. Check the selected input and enable again.", status: "paused")
         })
         DispatchQueue.global().async { [weak self] in
-            while let line = readLine() {
-                DispatchQueue.main.async { self?.command(line) }
-            }
+            while readLine() != nil {}
             DispatchQueue.main.async { self?.halt("", status: "off") }
         }
         requestPermissions()
@@ -126,51 +94,7 @@ final class AutomaticCapture {
                 halt("The selected input changed or stopped responding. Enable again to use the current input.", status: "paused")
             }
         }
-        do {
-            applyActivity(try MicrophoneActivity.inputProcessIDs(excluding: [getpid(), parentPID]))
-        } catch {
-            halt("Microphone activity monitoring failed. Enable again to retry.")
-        }
-    }
-
-    private func applyActivity(_ inputs: Set<pid_t>) {
-        if episode.update(inputs) {
-            if inputs.isEmpty, engine != nil {
-                finishInput()
-            } else {
-                stopInput()
-            }
-        }
-        guard !episode.processes.isEmpty else {
-            if !draining && engine == nil { startInput() }
-            return
-        }
-        let permitted = episode.permitsInput { pid in
-            guard let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { return false }
-            let id = bundle.lowercased()
-            if allowed.contains(bundle) { return true }
-            if id == "com.openai.codex" || id.hasPrefix("com.openai.codex.helper") { return true }
-            let meetingIndicators = ["zoom", "teams", "slack", "webex", "discord", "meet", "skype", "chrome", "firefox", "safari", "edge", "brave"]
-            return !meetingIndicators.contains { id.contains($0) }
-        }
-        guard permitted else {
-            let apps = episode.processes.sorted().compactMap { pid in
-                NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
-            }
-            let identity = apps.isEmpty ? "An unidentified process" : apps.joined(separator: ", ")
-            report("consent", "Microphone activity: \(identity). This could be a meeting.")
-            return
-        }
         if engine == nil { startInput() }
-    }
-
-    private func command(_ line: String) {
-        guard line.hasPrefix("confirm "), let token = Int(line.dropFirst(8)),
-              token == episode.generation, status == "consent" else { return }
-        // Re-read before accepting an approval issued against an older prompt.
-        checkActivity()
-        guard status == "consent", episode.confirm(token) else { return }
-        checkActivity()
     }
 
     private func defaultInput() -> AudioDeviceID? {
@@ -283,15 +207,6 @@ final class AutomaticCapture {
 
     private func flushCompleted() {
         while let id = pending.keys.min(), let item = pending[id], item !== current, let text = item.result {
-            do {
-                let inputs = try MicrophoneActivity.inputProcessIDs(excluding: [getpid(), parentPID])
-                if inputs != episode.processes {
-                    applyActivity(inputs)
-                    return
-                }
-            } catch {
-                halt("Microphone activity monitoring failed. Enable again to retry.")
-            }
             pending.removeValue(forKey: id)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 var event = ["kind": "segment", "text": text, "epoch": String(inputGeneration),
@@ -340,12 +255,10 @@ final class AutomaticCapture {
     }
 
     private func report(_ value: String, _ detail: String) {
-        guard value != status || value == "consent" && reportedGeneration != episode.generation else { return }
+        guard value != status else { return }
         status = value
-        reportedGeneration = episode.generation
-        emit(["kind": "status", "status": value, "detail": detail, "generation": String(episode.generation)])
+        emit(["kind": "status", "status": value, "detail": detail])
     }
-    private var reportedGeneration = -1
 
     private func emit(_ event: [String: String]) {
         guard let data = try? JSONSerialization.data(withJSONObject: event),
