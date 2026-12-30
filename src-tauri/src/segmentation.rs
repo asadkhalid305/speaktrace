@@ -2,6 +2,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Segment { pub started_ms: u64, pub ended_ms: u64 }
 
+#[cfg(test)]
 pub struct Segmenter {
     silence_ms: u64,
     max_segment_ms: u64,
@@ -9,6 +10,7 @@ pub struct Segmenter {
     last_voice: Option<u64>,
     last_observation: Option<u64>,
 }
+#[cfg(test)]
 impl Segmenter {
     pub fn new(silence_ms: u64, max_segment_ms: u64) -> Result<Self, &'static str> {
         if silence_ms == 0 || max_segment_ms == 0 { return Err("Segment timing must be greater than zero."); }
