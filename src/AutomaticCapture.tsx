@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -41,17 +41,39 @@ export function AutomaticCapture({ status, sampleActive }: {
   sampleActive: boolean;
 }) {
   const [acknowledged, setAcknowledged] = useState(false);
+  const startupChecked = useRef(false);
   const [trustedApps, setTrustedApps] = useState("");
   const [gapMinutes, setGapMinutes] = useState("5");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [approved, setApproved] = useState<string | null>(null);
   const active = status && !["off", "paused", "error"].includes(status.state);
+  useEffect(() => {
+    if (!status || startupChecked.current) return;
+    startupChecked.current = true;
+    const stored = localStorage.getItem("speaktrace-auto-start");
+    if (!stored || status.state !== "off") return;
+    try {
+      const config = JSON.parse(stored) as { trustedApps: string; gapMinutes: number };
+      setAcknowledged(true);
+      setTrustedApps(config.trustedApps);
+      setGapMinutes(String(config.gapMinutes));
+      setBusy(true);
+      void invoke("start_automatic", { acknowledged: true, ...config })
+        .catch((reason) => setError(`Could not start automatic capture: ${String(reason)}`))
+        .finally(() => setBusy(false));
+    } catch { setError("Automatic capture settings could not be read. Enable it again."); }
+  }, [status]);
   async function send(command: string, args: Record<string, unknown> = {}) {
     setBusy(true);
     setError("");
     try {
       await invoke(command, args);
+      if (command === "start_automatic") {
+        localStorage.setItem("speaktrace-auto-start", JSON.stringify({ trustedApps, gapMinutes: Number(gapMinutes) }));
+      } else if (command === "stop_automatic" && args.pause === false) {
+        localStorage.removeItem("speaktrace-auto-start");
+      }
       return true;
     } catch (reason) {
       setError(String(reason));
@@ -73,7 +95,7 @@ export function AutomaticCapture({ status, sampleActive }: {
         <div className="automatic-settings">
           <label>
             <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
-            I understand the microphone can pick up other voices and some meetings may go undetected.
+            I understand the microphone can pick up other voices and some meetings may go undetected. Automatic capture will start when SpeakTrace opens until I turn it off.
           </label>
           <label>
             Apps trusted for solo use (optional)
