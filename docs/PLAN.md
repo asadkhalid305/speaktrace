@@ -30,6 +30,17 @@ Automatic capture starts on app launch, subject to macOS microphone and speech p
 
 **Status:** Automatic capture starts when the app opens. Pause and Resume are available in the window and menu bar. Capture stops on quit, sleep, input failure or device change. Microphone and speech permissions are requested by macOS when needed. Meeting prompts and detection are deferred. The user manually pauses during meetings and other conversations they do not want captured. The user reports the app is working and intends to observe it over time. Accuracy, resource use, device changes, sleep and longer-term reliability still need real-world validation. Pausing or quitting can discard unfinished transcription. The milestone is implemented for trial use, not yet validated for dependable daily use.
 
+### Validation before local insights
+
+Use the app during ordinary solo speech over a representative period, then review the results before building Milestone 3. Follow the [automatic capture test guide](milestone-2-test.md) and record findings without keeping other people's speech without appropriate consent.
+
+- Compare several transcripts with manually checked reference text in quiet and typical conditions, including natural pauses, quiet speech, long utterances and the boundaries between recognition requests. Note missing words and meaning-changing errors, not just word error rate.
+- Check the built-in microphone, external microphone and AirPods when available, including switching or disconnecting devices. Verify status and microphone release after Pause, Resume, Quit, sleep/wake, permission changes and failures.
+- Verify that completed transcripts persist after restart, appear in the intended sessions, and remain searchable, deletable and exportable. Check app context as an approximate label rather than a speaker identity.
+- Measure CPU, memory, energy and battery impact for the app and macOS speech services while idle, paused and listening over representative use. The sample's helper-only figures do not represent total system cost.
+- Investigate and address dropped speech at recognition boundaries and unfinished transcription on Pause or Quit. Record observed gaps and decide whether the results are reliable enough for language analysis.
+- Review findings and any needed fixes together before starting Milestone 3. Meeting detection, consent prompts and speaker verification remain separate future work; continue using manual Pause when appropriate.
+
 ## Milestone 3 — Local language insights
 
 - Analyze selected saved transcripts on demand with a suitable local model; preserve original recognized text.
