@@ -1,52 +1,49 @@
 # SpeakTrace plan
 
-## Goal
+## Goal and working rhythm
 
-Help me improve the grammar and clarity of my everyday spoken English. Capture my speech on my Mac, keep a timestamped history with app context, and later give me a few useful corrections and track recurring patterns over time.
+SpeakTrace is a local-first macOS speaking journal. The long-term goal is to detect and transcribe everyday speech automatically, organize it into useful history, and use local language models to surface recurring grammar and clarity issues. Raw audio stays off disk by default, and no hosted account or cloud AI is required.
 
-This is a personal tool first. It should work locally without a hosted account or cloud AI.
+Work in complete, reviewable milestones: implement related features together, run automated and practical checks, then provide one consolidated manual test guide. Do not start the next milestone until the user has had the opportunity to test the current one and report problems. Keep changes in small, meaningful commits while preserving existing local work.
 
-## Milestone 1 — Desktop foundation
+Automatic capture starts on app launch, subject to macOS microphone and speech permissions. The window and menu bar show capture status and provide controls to pause and resume. Foreground-app exclusions cannot reliably detect meetings or distinguish speakers; the microphone can hear other people even outside meetings. Do not capture private conversations without appropriate consent and workplace authorization.
 
-- Create a fresh Tauri 2 app with React and TypeScript.
-- Add a menu bar icon with visible capture status, pause, resume and quit.
-- Add a simple history window and settings.
-- Explain the web interface, Rust backend and Tauri commands in the desktop guide.
-- Establish the macOS build prerequisites and document the commands.
+## Milestone 1 — A usable manual journal
 
-## Milestone 2 — Local speech capture
+- Record an explicitly requested local sample, stop early, show the result and explain permissions or errors.
+- Keep capture status visible in the window and menu bar; shut down the helper when the app exits.
+- Compare recognition against optional reference text and show helper-only measurements with their limitations.
+- Explicitly save original recognized text and timestamp to local SQLite; list, search, filter by date, delete and export history.
+- Keep raw audio and comparison text off disk, make export copies clear, and explain storage and deletion limitations.
+- Verify recording, stop, restart, search, filters, delete and export together using [the milestone 1 test guide](milestone-1-test.md).
 
-- Study Handy's audio input, voice activity detection, model download and transcription interfaces.
-- Prototype microphone capture and local transcription using one speech model.
-- Start only after the user grants microphone permission and enables capture.
-- Split speech on silence and save timestamped segments. Group nearby segments into sessions, starting a new session after a configurable idle gap or sleep.
-- Store the original recognized text without grammar rewriting. Recognition can still normalize speech or make mistakes.
-- Keep raw audio off disk by default. Consider short, explicitly enabled clips for checking recognition later.
+**Status:** The user tested the manual journal and reported the checks worked. A delayed Stop acknowledgement was corrected and the user confirmed it looked good. This milestone does not include app context or automatic capture.
 
-## Milestone 3 — Context and daily use
+## Milestone 2 — Privacy-aware automatic capture
 
-- Record the foreground app's name and bundle ID near each segment. Use a small macOS bridge if needed.
-- Treat the foreground app as context, not proof of who was speaking or whom the user addressed.
-- Add local SQLite history, search, date filters, delete and export.
-- Handle sleep, device changes, permission changes and transcription failures.
-- Add pause until resumed, timed pause, app exclusions and optional launch on login.
-- Review privacy before enabling capture by default. Do not capture other people's private speech without authorization. Exclude meetings by default unless appropriate consent and workplace rules allow capture. A microphone can still pick up other people outside meeting apps.
+- Design continuous microphone ownership and on-device recognition using evidence from the sample, including realistic accuracy, energy, CPU and memory measurements across the app and macOS services.
+- Start capture when the app opens, show status in the window and tray, and provide pause and resume.
+- Continuously transcribe in bounded requests, persist timestamped segments, and group nearby segments into sessions using an idle gap.
+- Capture foreground app name and bundle ID as approximate context only. Meeting detection and app exclusions are deferred; pause manually when needed.
+- Handle sleep/wake, device and permission changes, helper failures and incomplete transcription. Test microphone release and honest status during every transition.
+- Review the entire capture/privacy workflow and obtain the user's feedback before starting regular use.
 
-## Milestone 4 — Feedback
+**Status:** Automatic capture starts when the app opens. Pause and Resume are available in the window and menu bar. Capture stops on quit, sleep, input failure or device change. Microphone and speech permissions are requested by macOS when needed. Meeting prompts and detection are deferred. The user manually pauses during meetings and other conversations they do not want captured. The user reports the app is working and intends to observe it over time. Accuracy, resource use, device changes, sleep and longer-term reliability still need real-world validation. Pausing or quitting can discard unfinished transcription. The milestone is implemented for trial use, not yet validated for dependable daily use.
 
-- Analyze selected transcripts with a local language model, initially on demand.
-- Show up to three useful recurring issues with the original sentence, a simple correction and a short explanation.
-- Let the user dismiss incorrect feedback and flag transcription errors.
-- Compare recurring issues across similar contexts and normalize counts by word count.
-- Add scheduled daily reports only after the feedback is useful.
+## Milestone 3 — Local language insights
 
-## Milestone 5 — Reliability and distribution
+- Analyze selected saved transcripts on demand with a suitable local model; preserve original recognized text.
+- Present a few useful issues with the original sentence, a suggested correction and a short explanation; distinguish possible transcription errors from language errors.
+- Allow dismissal and recognition-error marking; assess recurring patterns in comparable contexts and normalize by word count.
+- Evaluate insight quality and resource costs before automatic or scheduled reports.
 
-- Observe real usage over a week and adjust session boundaries and resource use.
-- Investigate speaker verification and audio based pronunciation feedback separately. Text alone cannot measure articulation.
-- Document installation, data deletion and model storage.
-- Prepare a signed and notarized Mac build if sharing becomes a goal. Apple Developer ID signing requires appropriate membership.
+## Milestone 4 — Daily-use reliability and distribution
 
-## First checkpoint
+- Test representative use over a week; refine segmentation, session boundaries, accuracy, battery use and recovery.
+- Complete retention, deletion, backup, model storage and installation documentation; add optional launch on login only with clear capture controls.
+- Evaluate speaker verification and pronunciation separately; text alone cannot measure articulation or reliably identify a speaker.
+- Prepare signing and notarization if sharing the Mac app becomes a goal.
 
-Deliver the menu bar shell and history window with a clear capture status. Then demonstrate one local transcription before committing to continuous capture. Review the design and resource use at each milestone.
+## Technical orientation
+
+React and TypeScript render the interface. Tauri connects it to a Rust backend, and a small Swift helper uses Apple speech APIs. SQLite stores saved text on the Mac. Apple on-device speech recognition is the current starting point, not yet a proven choice for continuous use; compare it with other local approaches only after realistic measurements. See [the desktop guide](desktop-guide.md) and [the path to daily use](daily-use-path.md).
