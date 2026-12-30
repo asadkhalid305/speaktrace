@@ -11,9 +11,10 @@ struct InputEpisode {
 
     mutating func update(_ next: Set<pid_t>) -> Bool {
         guard next != processes else { return false }
+        let remainsWithinConsent = confirmed && !next.isEmpty && next.isSubset(of: processes)
         processes = next
         generation += 1
-        confirmed = false
+        confirmed = remainsWithinConsent
         return true
     }
 
@@ -141,12 +142,16 @@ final class AutomaticCapture {
             }
         }
         guard !episode.processes.isEmpty else {
-            if !draining { report("armed", "Waiting for another app to use microphone input.") }
+            if !draining && engine == nil { startInput() }
             return
         }
         let permitted = episode.permitsInput { pid in
             guard let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { return false }
-            return allowed.contains(bundle)
+            let id = bundle.lowercased()
+            if allowed.contains(bundle) { return true }
+            if id == "com.openai.codex" || id.hasPrefix("com.openai.codex.helper") { return true }
+            let meetingIndicators = ["zoom", "teams", "slack", "webex", "discord", "meet", "skype", "chrome", "firefox", "safari", "edge", "brave"]
+            return !meetingIndicators.contains { id.contains($0) }
         }
         guard permitted else {
             let apps = episode.processes.sorted().compactMap { pid in
@@ -300,7 +305,7 @@ final class AutomaticCapture {
         if draining && pending.isEmpty {
             draining = false
             recognizer = nil
-            report("armed", "Waiting for another app to use microphone input.")
+            startInput()
         }
     }
 

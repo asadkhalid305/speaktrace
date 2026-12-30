@@ -14,6 +14,8 @@ struct AutomaticPolicyTests {
         precondition(!episode.update([2, 1]))
         precondition(episode.confirm(prompt))
         precondition(episode.permitsInput(isTrusted: trusted))
+        precondition(episode.update([2]))
+        precondition(episode.permitsInput(isTrusted: trusted))
         precondition(episode.update([]))
         precondition(!episode.permitsInput(isTrusted: trusted))
         precondition(episode.update([1, 2]))
