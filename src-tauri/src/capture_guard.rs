@@ -1,94 +1,102 @@
-//! Experimental permission policy, not actual microphone status.
-//! AllowedActivity means an explicitly configured trigger, not proof the user is alone.
-//! A controller must stop and confirm input release before presenting an inactive status.
+//! Capture permission and lifecycle policy. It never opens a microphone itself.
+//! Activity labels are hints; none proves speaker identity or consent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum State { Off, Armed, AwaitingConfirmation, Starting, Capturing, Paused, Error }
-
+pub enum State { Off, Armed, AwaitingConfirmation, Starting, Capturing, Stopping, Paused, Error }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity { None, AllowedActivity, PossibleMeeting, Unknown }
 
 pub struct Guard {
     state: State,
+    after_stop: Option<State>,
     activity: Activity,
     generation: u64,
 }
-
 impl Default for Guard {
-    fn default() -> Self { Self { state: State::Off, activity: Activity::Unknown, generation: 0 } }
+    fn default() -> Self { Self { state: State::Off, after_stop: None, activity: Activity::Unknown, generation: 0 } }
 }
-
 impl Guard {
     pub fn state(&self) -> State { self.state }
     pub fn enable(&mut self) {
-        if self.state == State::Off || self.state == State::Paused { self.state = State::Armed; }
+        if matches!(self.state, State::Off | State::Paused) { self.state = State::Armed; }
     }
-    /// A generation identifies a specific activity episode; approval must not carry over.
+    fn transition(&mut self, next: State) {
+        if matches!(self.state, State::Starting | State::Capturing | State::Stopping) {
+            self.after_stop = Some(next);
+            self.state = State::Stopping;
+        } else { self.state = next; }
+    }
     pub fn observe(&mut self, activity: Activity, generation: u64) {
         let changed = self.activity != activity || self.generation != generation;
-        self.activity = activity;
-        self.generation = generation;
+        self.activity = activity; self.generation = generation;
         if matches!(self.state, State::Off | State::Paused | State::Error) { return; }
-        if activity == Activity::Unknown { self.state = State::Error; return; }
-        if activity == Activity::None { self.state = State::Armed; return; }
-        if changed || self.state == State::Armed {
-            self.state = match activity {
-                Activity::AllowedActivity => State::Starting,
-                Activity::PossibleMeeting => State::AwaitingConfirmation,
-                _ => State::Error,
-            };
+        if self.state == State::Stopping {
+            // Do not automatically restart while a previous input is being released.
+            if activity == Activity::Unknown { self.after_stop = Some(State::Error); }
+            else if changed && self.after_stop != Some(State::Paused) && self.after_stop != Some(State::Off) { self.after_stop = Some(State::Armed); }
+            return;
         }
+        let next = match activity {
+            Activity::Unknown => Some(State::Error),
+            Activity::None => Some(State::Armed),
+            Activity::AllowedActivity if changed || self.state == State::Armed => Some(State::Starting),
+            Activity::PossibleMeeting if changed || self.state == State::Armed => Some(State::AwaitingConfirmation),
+            _ => None,
+        };
+        if let Some(next) = next { self.transition(next); }
     }
-    /// Caller is responsible for presenting consent language and asking before confirming.
     pub fn confirm_meeting(&mut self, generation: u64) -> bool {
         if self.state != State::AwaitingConfirmation || self.activity != Activity::PossibleMeeting || generation != self.generation { return false; }
-        self.state = State::Starting;
-        true
+        self.state = State::Starting; true
     }
-    /// State becomes Capturing only after the actual input has started successfully.
     pub fn input_started(&mut self, generation: u64) -> bool {
         if self.state != State::Starting || self.generation != generation { return false; }
-        self.state = State::Capturing;
-        true
+        self.state = State::Capturing; true
     }
-    pub fn pause(&mut self) { self.state = State::Paused; }
-    pub fn disable(&mut self) { self.state = State::Off; }
-    pub fn fail(&mut self) { self.state = State::Error; }
+    /// Call only after the input process has exited and the microphone is released.
+    pub fn input_stopped(&mut self) -> bool {
+        if self.state != State::Stopping { return false; }
+        self.state = self.after_stop.take().unwrap_or(State::Error); true
+    }
+    pub fn pause(&mut self) { self.transition(State::Paused); }
+    pub fn disable(&mut self) { self.transition(State::Off); }
+    pub fn fail(&mut self) { self.transition(State::Error); }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn capture_requires_enable_and_actual_start() {
-        let mut guard = Guard::default();
-        guard.observe(Activity::AllowedActivity, 1);
+    fn capture_requires_enable_and_verified_stop() {
+        let mut guard = Guard::default(); guard.observe(Activity::AllowedActivity, 1);
         assert_eq!(guard.state(), State::Off);
         guard.enable(); guard.observe(Activity::AllowedActivity, 1);
-        assert_eq!(guard.state(), State::Starting);
-        assert!(guard.input_started(1));
-        assert_eq!(guard.state(), State::Capturing);
-        guard.pause(); guard.observe(Activity::AllowedActivity, 2);
-        assert_eq!(guard.state(), State::Paused);
+        assert_eq!(guard.state(), State::Starting); assert!(guard.input_started(1));
+        guard.pause(); assert_eq!(guard.state(), State::Stopping);
+        assert!(guard.input_stopped()); assert_eq!(guard.state(), State::Paused);
+        guard.observe(Activity::AllowedActivity, 2); assert_eq!(guard.state(), State::Paused);
     }
     #[test]
-    fn meeting_consent_does_not_transfer_to_new_episode() {
-        let mut guard = Guard::default(); guard.enable();
-        guard.observe(Activity::PossibleMeeting, 1);
-        assert_eq!(guard.state(), State::AwaitingConfirmation);
-        assert!(!guard.confirm_meeting(2));
-        assert!(guard.confirm_meeting(1)); assert!(guard.input_started(1));
+    fn meeting_consent_cannot_transfer_to_another_episode() {
+        let mut guard = Guard::default(); guard.enable(); guard.observe(Activity::PossibleMeeting, 1);
+        assert!(!guard.confirm_meeting(2)); assert!(guard.confirm_meeting(1)); assert!(guard.input_started(1));
         guard.observe(Activity::PossibleMeeting, 2);
-        assert_eq!(guard.state(), State::AwaitingConfirmation);
+        assert_eq!(guard.state(), State::Stopping);
+        guard.observe(Activity::PossibleMeeting, 2);
+        assert!(guard.input_stopped());
+        assert_eq!(guard.state(), State::AwaitingConfirmation); assert!(!guard.confirm_meeting(1));
     }
     #[test]
-    fn monitoring_loss_and_pause_fail_closed() {
-        let mut guard = Guard::default(); guard.enable();
-        guard.observe(Activity::AllowedActivity, 1); guard.input_started(1);
-        guard.observe(Activity::Unknown, 2);
-        assert_eq!(guard.state(), State::Error);
-        assert!(!guard.input_started(2));
-        guard.disable(); guard.enable(); guard.observe(Activity::None, 3);
-        assert_eq!(guard.state(), State::Armed);
+    fn monitoring_loss_requires_stop_and_remains_error() {
+        let mut guard = Guard::default(); guard.enable(); guard.observe(Activity::AllowedActivity, 1); guard.input_started(1);
+        guard.observe(Activity::Unknown, 2); assert_eq!(guard.state(), State::Stopping);
+        assert!(!guard.input_started(2)); guard.input_stopped(); assert_eq!(guard.state(), State::Error);
+        guard.disable(); guard.enable(); guard.observe(Activity::None, 3); assert_eq!(guard.state(), State::Armed);
         guard.fail(); assert_eq!(guard.state(), State::Error);
+    }
+    #[test]
+    fn stale_start_is_rejected_after_pause() {
+        let mut guard = Guard::default(); guard.enable(); guard.observe(Activity::AllowedActivity, 1);
+        guard.pause(); assert!(!guard.input_started(1));
+        assert_eq!(guard.state(), State::Stopping); assert!(guard.input_stopped()); assert_eq!(guard.state(), State::Paused);
     }
 }
