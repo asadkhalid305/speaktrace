@@ -70,7 +70,7 @@ export function AutomaticCapture({ status, sampleActive }: {
       <div className="section-heading">
         <h2>Automatic capture</h2>
         <p role="status">{status ? labels[status.state] ?? "Status unavailable" : "Status unavailable"}</p>
-        {status?.detail && <p>{status.detail}</p>}
+        {status?.detail && status.detail.replace(/[.\s]+$/, "") !== (labels[status.state] ?? "").replace(/[.\s]+$/, "") && <p>{status.detail}</p>}
       </div>
       {!active && status && (
         <div className="automatic-settings">

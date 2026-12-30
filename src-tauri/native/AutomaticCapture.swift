@@ -17,6 +17,7 @@ final class AutomaticCapture {
     private var inputGeneration = 0
     private var status = ""
     private var draining = false
+    private var preRoll: [AVAudioPCMBuffer] = []
     private var current: Utterance?
     private var pending: [Int: Utterance] = [:]
     private var sequence = 0
@@ -156,11 +157,21 @@ final class AutomaticCapture {
             }
         }
         let voice = energy / Float(count * Int(buffer.format.channelCount)) >= 0.000144
-        if let utterance = current, now - utterance.lastVoice >= 0.9 || now - utterance.tick >= 20 {
+        if let utterance = current, now - utterance.lastVoice >= 8 || now - utterance.tick >= 50 {
             finishUtterance()
         }
-        if voice, current == nil { startUtterance() }
-        guard let utterance = current else { return }
+        if voice, current == nil {
+            startUtterance()
+            if let utterance = current {
+                for previous in preRoll { utterance.request.append(previous) }
+            }
+            preRoll.removeAll()
+        }
+        guard let utterance = current else {
+            preRoll.append(buffer)
+            if preRoll.count > 12 { preRoll.removeFirst() }
+            return
+        }
         if voice { utterance.lastVoice = now; utterance.end = Date() }
         if utterance.result == nil { utterance.request.append(buffer) }
     }
@@ -180,12 +191,14 @@ final class AutomaticCapture {
                 guard let self, let item = self.pending[id] else { return }
                 if let result, result.isFinal {
                     item.result = result.bestTranscription.formattedString
+                    if self.current === item { self.current = nil; item.request.endAudio() }
                     self.flushCompleted()
                 } else if let error {
                     let failure = error as NSError
                     // Apple returns this for a request with no recognizable speech.
                     if failure.domain == "kAFAssistantErrorDomain", failure.code == 1110 {
                         item.result = ""
+                        if self.current === item { self.current = nil; item.request.endAudio() }
                         self.flushCompleted()
                     } else { self.halt("On-device speech recognition failed. Enable again to retry.") }
                 }
@@ -243,6 +256,7 @@ final class AutomaticCapture {
         draining = false
         recognizer = nil
         current = nil
+        preRoll.removeAll()
         let discarded = pending
         pending.removeAll()
         for item in discarded.values { item.task?.cancel() }

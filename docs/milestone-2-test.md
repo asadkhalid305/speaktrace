@@ -9,4 +9,4 @@ Use a private setting and disposable phrases. SpeakTrace starts listening on lau
 5. Test a headset, AirPods and built-in microphone. Change the selected input while listening. Capture should stop and show a message; select Resume to use the new device. Test sleep and wake similarly.
 6. Check History search, session grouping and export. Compare several phrases to the recognized text. Use Activity Monitor to compare CPU and memory while idle, paused and listening.
 
-Each approximately 0.9-second pause can create a separate entry. The current detector may miss quiet speech or react to background noise. Pause discards speech that has not finished transcribing.
+A pause of around 8 seconds can create a separate entry. The recognizer can finalize earlier, and a long request is capped at 50 seconds. The current detector may miss quiet speech or react to background noise. Pause discards speech that has not finished transcribing.
