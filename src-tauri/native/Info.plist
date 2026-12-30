@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.speaktrace.app.transcriber</string>
+<key>CFBundleName</key><string>SpeakTrace Transcriber</string>
+<key>NSMicrophoneUsageDescription</key><string>SpeakTrace uses the selected microphone for samples and explicitly enabled automatic transcription.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>SpeakTrace transcribes speech on this Mac.</string>
+</dict></plist>

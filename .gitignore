@@ -12,3 +12,9 @@ src-tauri/target/
 *.m4a
 *.bin
 *.gguf
+.codex/
+.agents/
+src-tauri/gen/
+.agent-hub.lock.json
+*.sqlite3-wal
+*.sqlite3-shm
